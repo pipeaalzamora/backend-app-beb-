@@ -24,6 +24,14 @@ type Config struct {
 	S3PhotosBucket    string
 	S3PresignTTL      int
 	TheMealDBAPIKey   string
+
+	// Integraciones externas Chile-first
+	GNewsAPIKey      string // gnews.io — noticias/contenido editorial
+	MLClientID       string // Mercado Libre OAuth client id (productos)
+	MLClientSecret   string // Mercado Libre OAuth client secret
+	WalmartAPIKey    string // Walmart Chile Marketplace (opcional)
+	EbayClientID     string // eBay Browse (opcional / fallback global)
+	EbayClientSecret string // eBay Browse (opcional / fallback global)
 }
 
 // Load reads configuration from .env file and environment variables.
@@ -50,6 +58,13 @@ func Load() *Config {
 		S3PhotosBucket:    getEnv("S3_PHOTOS_BUCKET", ""),
 		S3PresignTTL:      getEnvInt("S3_PRESIGN_TTL_SECONDS", 900),
 		TheMealDBAPIKey:   getEnv("THEMEALDB_API_KEY", "1"),
+
+		GNewsAPIKey:      getEnv("GNEWS_API_KEY", ""),
+		MLClientID:       getEnv("ML_CLIENT_ID", ""),
+		MLClientSecret:   getEnv("ML_CLIENT_SECRET", ""),
+		WalmartAPIKey:    getEnv("WALMART_API_KEY", ""),
+		EbayClientID:     getEnv("EBAY_CLIENT_ID", ""),
+		EbayClientSecret: getEnv("EBAY_CLIENT_SECRET", ""),
 	}
 }
 

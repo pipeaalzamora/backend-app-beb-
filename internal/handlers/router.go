@@ -148,6 +148,13 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.GET("/external/health-centers", externalH.HealthCenters)
 	api.GET("/external/medicine-registry", externalH.MedicineRegistry)
 
+	// Integraciones externas Chile-first: productos, salud, recalls, noticias
+	integrationsH := NewIntegrationsHandler(cfg)
+	api.GET("/integrations/products", integrationsH.Products)
+	api.GET("/integrations/health-topics", integrationsH.HealthTopics)
+	api.GET("/integrations/recalls", integrationsH.Recalls)
+	api.GET("/integrations/news", integrationsH.News)
+
 	return r, nil
 }
 
