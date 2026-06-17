@@ -32,6 +32,8 @@ type Config struct {
 	WalmartAPIKey    string // Walmart Chile Marketplace (opcional)
 	EbayClientID     string // eBay Browse (opcional / fallback global)
 	EbayClientSecret string // eBay Browse (opcional / fallback global)
+
+	MLRedirectURI string // Mercado Libre OAuth redirect URI (authorization code flow)
 }
 
 // Load reads configuration from .env file and environment variables.
@@ -65,6 +67,8 @@ func Load() *Config {
 		WalmartAPIKey:    getEnv("WALMART_API_KEY", ""),
 		EbayClientID:     getEnv("EBAY_CLIENT_ID", ""),
 		EbayClientSecret: getEnv("EBAY_CLIENT_SECRET", ""),
+
+		MLRedirectURI: getEnv("ML_REDIRECT_URI", "http://localhost:8888/api/integrations/ml/callback"),
 	}
 }
 

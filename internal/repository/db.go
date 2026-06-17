@@ -58,4 +58,5 @@ const (
 	ColFoodIntroductions = "food_introductions"
 	ColNotifications     = "notifications"
 	ColCaregivers        = "caregivers"
+	ColMLTokens          = "ml_tokens" // tokens OAuth de Mercado Libre por usuario
 )

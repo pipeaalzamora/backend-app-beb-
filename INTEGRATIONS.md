@@ -25,35 +25,58 @@ de la API.
 
 Productos reales en Chile con precios en CLP y vendedores locales (sitio `MLC`).
 
-> ⚠️ **Importante (cambio de política de Mercado Libre):** desde 2024/2025
-> Mercado Libre **restringió el endpoint público de búsqueda** (`/sites/MLC/search`)
-> para apps que usan solo `client_credentials`. Ahora exige el **Authorization
-> Code flow** (el usuario debe autorizar la app). Con solo client_id/secret el
-> token se obtiene, pero la búsqueda devuelve `403 forbidden`.
->
-> El backend ya detecta esto y responde **503** con un mensaje claro; el frontend
-> muestra "Fuente no configurada / requiere autorización". Para habilitar la
-> búsqueda completa hay que implementar el flujo OAuth con redirect (pendiente,
-> ver sección "Pendiente: OAuth de usuario ML" más abajo).
+Mercado Libre exige **OAuth de usuario** (Authorization Code flow) para buscar
+productos. El backend implementa el flujo completo: el usuario conecta su cuenta
+una sola vez, y el backend guarda y refresca los tokens automáticamente.
 
-**Cómo obtener las credenciales:**
+### Cómo configurarlo tú (una vez)
+
 1. Entra a https://developers.mercadolibre.cl con tu cuenta de Mercado Libre.
-2. Ve a **Mis aplicaciones → Crear aplicación**.
-3. Completa el formulario. En "Redirect URI" puedes poner `https://localhost`
-   (no se usa para el flujo `client_credentials` que usamos aquí).
-4. Copia el **App ID (Client ID)** y el **Client Secret**.
+2. **Mis aplicaciones → Crear aplicación**.
+3. En **Redirect URI** pon EXACTAMENTE la URL de callback del backend:
+   - Local: `http://localhost:8888/api/integrations/ml/callback`
+   - Producción: `https://baby-backend-cz56.onrender.com/api/integrations/ml/callback`
+   - (Puedes agregar ambas URIs en la app de ML.)
+4. En **Scopes** marca al menos `read`.
+5. Copia el **App ID (Client ID)** y el **Client Secret**.
 
-**En el `.env`:**
+**En el `.env` (y en Render → Environment):**
 ```
 ML_CLIENT_ID=tu_app_id
 ML_CLIENT_SECRET=tu_client_secret
+ML_REDIRECT_URI=https://baby-backend-cz56.onrender.com/api/integrations/ml/callback
 ```
 
-### Pendiente: OAuth de usuario ML
-Para búsquedas completas se necesita: redirigir al usuario a
-`https://auth.mercadolibre.cl/authorization?response_type=code&client_id=...&redirect_uri=...`,
-recibir el `code`, intercambiarlo por un `access_token` de usuario, y guardarlo.
-Es un trabajo adicional que se puede agregar cuando lo necesites.
+> ⚠️ La `ML_REDIRECT_URI` del `.env` debe ser **idéntica** a la registrada en la
+> app de Mercado Libre, o ML rechazará el callback.
+
+### Cómo funciona para el usuario final
+
+1. El usuario entra a la pestaña "Productos" en la app.
+2. Si no ha conectado ML, ve un botón **"Conectar Mercado Libre"**.
+3. Al pulsarlo, se le redirige a Mercado Libre para autorizar (login + permiso).
+4. ML lo devuelve al backend (`/ml/callback`), que guarda los tokens.
+5. El backend redirige de vuelta a la app (`/explore?ml=connected`) y ya puede
+   buscar productos. El token se refresca solo; no hay que reconectar.
+
+### Flujo OAuth (técnico)
+
+```
+Usuario → GET /api/integrations/ml/connect   → { authUrl }
+Usuario → (browser) authUrl en Mercado Libre → autoriza
+ML      → GET /api/integrations/ml/callback?code=...&state=userID
+backend → intercambia code por access_token + refresh_token (los guarda en Mongo)
+backend → redirect a FRONTEND_URL/explore?ml=connected
+```
+
+Endpoints:
+- `GET /api/integrations/ml/connect` → `{ authUrl }` (requiere auth Firebase)
+- `GET /api/integrations/ml/status` → `{ connected: bool }`
+- `GET /api/integrations/ml/callback` → callback de ML (sin auth Firebase; el
+  userID viaja en `state`)
+
+Los tokens se guardan en la colección `ml_tokens`, uno por usuario, con su
+`refresh_token`. El backend refresca automáticamente antes de cada búsqueda.
 
 ---
 
@@ -70,29 +93,41 @@ No hay nada que configurar.
 
 ## 3. CPSC Recalls (sin key)
 
-Alertas de productos retirados del mercado en EE.UU. (juguetes, coches, cunas,
-sillas). Aunque es de EE.UU., muchas marcas llegan a Chile vía importación.
+Alertas de productos retirados del mercado (juguetes, coches, cunas, sillas).
 **No requiere API key.**
 
-Endpoint usado: `https://www.saferproducts.gov/RestWebServices/Recall?format=json`
+El backend ahora:
+- **Filtra solo productos de bebé/maternidad** (cunas, coches, juguetes, etc.)
+- **Traduce los peligros al español** ("Choking" → "Riesgo de asfixia", etc.)
+- Formatea las fechas a `DD-MM-AAAA`
 
-No hay nada que configurar.
+El título y descripción detallada pueden seguir en inglés (la fuente es de
+EE.UU.); los peligros principales sí están en español.
 
 ---
 
-## 4. GNews (noticias)
+## 4. Noticias (GNews + BioBío)
 
-Noticias y artículos en español, filtrados por Chile (`lang=es&country=cl`).
+Noticias en español **filtradas siempre por maternidad, crianza y bebés**.
 
-**Cómo obtener la key:**
+El backend combina dos fuentes:
+- **GNews** (`lang=es&country=cl`) — requiere key, ver abajo
+- **BioBío Chile** (RSS) — sin key, medio chileno
+
+Ambas se filtran por palabras clave de maternidad (bebé, lactancia, embarazo,
+crianza, pediatría, etc.) y se deduplican por URL.
+
+**Cómo obtener la key de GNews:**
 1. Regístrate gratis en https://gnews.io/register
-2. En tu dashboard, copia el **API token**.
-3. Plan gratuito: ~100 requests/día (suficiente para uso personal).
+2. Copia el **API token** de tu dashboard.
+3. Plan gratuito: ~100 requests/día.
 
 **En el `.env`:**
 ```
 GNEWS_API_KEY=tu_token
 ```
+
+Si no configuras GNews, las noticias seguirán funcionando solo con BioBío.
 
 ---
 

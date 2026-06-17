@@ -50,6 +50,11 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "ts": time.Now().UTC()})
 	})
 
+	// Mercado Libre OAuth callback — SIN auth Firebase (ML redirige el browser
+	// directamente sin nuestro header). El userID viaja en el parámetro state.
+	integrationsH := NewIntegrationsHandler(cfg, db)
+	r.GET("/api/integrations/ml/callback", integrationsH.MLCallback)
+
 	firebaseAuth := middleware.NewFirebaseVerifier(cfg.FirebaseProjectID)
 
 	// ─── Protected routes ─────────────────────────────────────────────────
@@ -149,11 +154,12 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.GET("/external/medicine-registry", externalH.MedicineRegistry)
 
 	// Integraciones externas Chile-first: productos, salud, recalls, noticias
-	integrationsH := NewIntegrationsHandler(cfg)
 	api.GET("/integrations/products", integrationsH.Products)
 	api.GET("/integrations/health-topics", integrationsH.HealthTopics)
 	api.GET("/integrations/recalls", integrationsH.Recalls)
 	api.GET("/integrations/news", integrationsH.News)
+	api.GET("/integrations/ml/connect", integrationsH.MLConnect)
+	api.GET("/integrations/ml/status", integrationsH.MLStatus)
 
 	return r, nil
 }
