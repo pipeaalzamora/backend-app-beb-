@@ -100,7 +100,7 @@ func (h *PhotoHandler) List(c *gin.Context) {
 	defer cancel()
 
 	cursor, err := col.Find(ctx, bson.M{"childId": childID},
-		options.Find().SetSort(bson.D{{Key: "date", Value: -1}}))
+		paginate(c, options.Find().SetSort(bson.D{{Key: "date", Value: -1}})))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

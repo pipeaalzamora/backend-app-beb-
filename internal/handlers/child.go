@@ -186,7 +186,7 @@ func (h *ChildHandler) Select(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	child, err := h.findOwnedChild(ctx, userID, childID)
+	child, err := h.findAccessibleChild(ctx, userID, childID)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "perfil no encontrado"})
@@ -202,6 +202,49 @@ func (h *ChildHandler) Select(c *gin.Context) {
 	}
 	h.signChildURL(ctx, &child)
 	c.JSON(http.StatusOK, child)
+}
+
+// Shared godoc — GET /api/children/shared
+// Lista los perfiles que otros usuarios han compartido con el usuario actual
+// (cuidador con invitación aceptada).
+func (h *ChildHandler) Shared(c *gin.Context) {
+	userID := c.GetString(middleware.KeyUserID)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	cgCol := h.db.Collection(repository.ColCaregivers)
+	cur, err := cgCol.Find(ctx, bson.M{"acceptedByUserId": userID})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer cur.Close(ctx)
+
+	var caregivers []models.Caregiver
+	if err := cur.All(ctx, &caregivers); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	type sharedChild struct {
+		models.Child
+		Role models.CaregiverRole `json:"sharedRole"`
+	}
+	result := []sharedChild{}
+	for _, cg := range caregivers {
+		id, idErr := bson.ObjectIDFromHex(cg.ChildID)
+		if idErr != nil {
+			continue
+		}
+		var child models.Child
+		if findErr := h.db.Collection(repository.ColChildren).
+			FindOne(ctx, bson.M{"_id": id}).Decode(&child); findErr != nil {
+			continue
+		}
+		h.signChildURL(ctx, &child)
+		result = append(result, sharedChild{Child: child, Role: cg.Role})
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // PresignPhoto godoc — POST /api/children/:id/photo/presign
@@ -385,7 +428,7 @@ func (h *ChildHandler) updateChild(ctx context.Context, userID, childID string, 
 
 func (h *ChildHandler) activeChild(ctx context.Context, userID, activeChildID string) (models.Child, error) {
 	if activeChildID != "" {
-		child, err := h.findOwnedChild(ctx, userID, activeChildID)
+		child, err := h.findAccessibleChild(ctx, userID, activeChildID)
 		if err == nil {
 			return child, nil
 		}
@@ -400,6 +443,32 @@ func (h *ChildHandler) activeChild(ctx context.Context, userID, activeChildID st
 	}
 	_ = h.setActiveChild(ctx, userID, child.ID.Hex())
 	return child, nil
+}
+
+// findAccessibleChild devuelve un hijo si el usuario es dueño O tiene acceso
+// como cuidador con invitación aceptada (cualquier rol).
+func (h *ChildHandler) findAccessibleChild(ctx context.Context, userID, childID string) (models.Child, error) {
+	child, err := h.findOwnedChild(ctx, userID, childID)
+	if err == nil {
+		return child, nil
+	}
+	if !errors.Is(err, mongo.ErrNoDocuments) {
+		return models.Child{}, err
+	}
+	// No es dueño: ¿es cuidador aceptado?
+	if _, ok := caregiverRecordFor(ctx, h.db, userID, childID); !ok {
+		return models.Child{}, mongo.ErrNoDocuments
+	}
+	id, err := bson.ObjectIDFromHex(childID)
+	if err != nil {
+		return models.Child{}, errors.New("id de perfil inválido")
+	}
+	var shared models.Child
+	if err := h.db.Collection(repository.ColChildren).
+		FindOne(ctx, bson.M{"_id": id}).Decode(&shared); err != nil {
+		return models.Child{}, err
+	}
+	return shared, nil
 }
 
 func (h *ChildHandler) firstChild(ctx context.Context, userID string) (models.Child, error) {

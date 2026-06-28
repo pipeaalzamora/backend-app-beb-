@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"babyapp/backend/internal/ai"
 	"babyapp/backend/internal/config"
 	"babyapp/backend/internal/middleware"
 	"babyapp/backend/internal/repository"
@@ -20,6 +21,9 @@ import (
 func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
+
+	// Rate limiting global por IP (protección básica anti-abuso).
+	r.Use(middleware.RateLimit(cfg.RateLimitPerMinute))
 
 	// CORS: los origins deben coincidir exactamente con el browser Origin.
 	allowedOrigins := corsAllowedOrigins(cfg)
@@ -55,11 +59,22 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	integrationsH := NewIntegrationsHandler(cfg, db)
 	r.GET("/api/integrations/ml/callback", integrationsH.MLCallback)
 
+	// Transbank Webpay Plus — redirect y return SIN auth Firebase (el browser es
+	// redirigido por Webpay sin nuestro header). El userID viaja en la sesión.
+	billingH := NewBillingHandler(db, cfg)
+	r.GET("/api/billing/redirect/:token", billingH.Redirect)
+	r.GET("/api/billing/return", billingH.Return)
+	r.POST("/api/billing/return", billingH.Return)
+
 	firebaseAuth := middleware.NewFirebaseVerifier(cfg.FirebaseProjectID)
 
 	// ─── Protected routes ─────────────────────────────────────────────────
 	authMW := middleware.RequireFirebaseAuth(db, firebaseAuth)
 	api := r.Group("/api", authMW)
+
+	// Guard de escritura por hijo: cuidadores de solo lectura no pueden
+	// modificar datos. Default-deny salvo el allowlist de access.go.
+	api.Use(ChildWriteGuard(db))
 
 	// Auth session
 	authH := NewAuthHandler(db, s3Service)
@@ -71,6 +86,7 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.GET("/child", childH.Get)
 	api.POST("/child", childH.Upsert)
 	api.GET("/children", childH.List)
+	api.GET("/children/shared", childH.Shared)
 	api.POST("/children", childH.Create)
 	api.PATCH("/children/:id", childH.Update)
 	api.POST("/children/:id/select", childH.Select)
@@ -89,6 +105,13 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.POST("/measurements", measureH.Create)
 	api.DELETE("/measurements/:id", measureH.Delete)
 
+	// Growth reference curves (OMS) + export
+	growthH := NewGrowthHandler(db)
+	api.GET("/growth/curves", growthH.Curves)
+
+	exportH := NewExportHandler(db)
+	api.GET("/export/health-pdf", exportH.HealthPDF)
+
 	// Checkups
 	checkupH := NewCheckupHandler(db)
 	api.GET("/checkups", checkupH.List)
@@ -104,6 +127,11 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 
 	developmentH := NewDevelopmentHandler(db)
 	api.GET("/development/advice", developmentH.Advice)
+
+	// Asistente de crianza con IA (degrada con gracia si no hay API key).
+	aiClient := ai.NewClient(cfg.AIAPIKey, cfg.AIBaseURL, cfg.AIModel)
+	assistantH := NewAssistantHandler(db, aiClient)
+	api.POST("/assistant/chat", assistantH.Chat)
 
 	// Diary
 	diaryH := NewDiaryHandler(db)
@@ -139,6 +167,8 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.GET("/notifications", notifH.List)
 	api.PATCH("/notifications/read-all", notifH.MarkAllRead)
 	api.PATCH("/notifications/:id/read", notifH.MarkRead)
+	api.POST("/notifications/device", notifH.RegisterDevice)
+	api.DELETE("/notifications/device/:token", notifH.UnregisterDevice)
 
 	// Caregivers
 	cgH := NewCaregiverHandler(db)
@@ -160,6 +190,10 @@ func NewRouter(cfg *config.Config, db *repository.DB) (*gin.Engine, error) {
 	api.GET("/integrations/news", integrationsH.News)
 	api.GET("/integrations/ml/connect", integrationsH.MLConnect)
 	api.GET("/integrations/ml/status", integrationsH.MLStatus)
+
+	// Billing / Premium (Transbank)
+	api.GET("/billing/status", billingH.Status)
+	api.POST("/billing/checkout", billingH.Checkout)
 
 	return r, nil
 }

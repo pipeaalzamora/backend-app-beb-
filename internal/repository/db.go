@@ -59,4 +59,8 @@ const (
 	ColNotifications     = "notifications"
 	ColCaregivers        = "caregivers"
 	ColMLTokens          = "ml_tokens" // tokens OAuth de Mercado Libre por usuario
+	ColDeviceTokens      = "device_tokens" // tokens FCM por dispositivo
+	ColSubscriptions     = "subscriptions" // estado premium por usuario
+	ColPayments          = "payments"      // transacciones de pago (Transbank)
+	ColAIUsage           = "ai_usage"      // uso diario del asistente IA (límite free)
 )

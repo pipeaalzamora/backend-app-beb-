@@ -129,6 +129,7 @@ func (h *CaregiverHandler) Remove(c *gin.Context) {
 // AcceptInvite godoc — GET /api/caregivers/accept/:token
 func (h *CaregiverHandler) AcceptInvite(c *gin.Context) {
 	token := c.Param("token")
+	userID := c.GetString(middleware.KeyUserID)
 	col := h.db.Collection(repository.ColCaregivers)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
@@ -138,8 +139,9 @@ func (h *CaregiverHandler) AcceptInvite(c *gin.Context) {
 	err := col.FindOneAndUpdate(ctx,
 		bson.M{"inviteToken": token},
 		bson.M{"$set": bson.M{
-			"acceptedAt":  time.Now().Format(time.RFC3339),
-			"inviteToken": "",
+			"acceptedAt":       time.Now().Format(time.RFC3339),
+			"acceptedByUserId": userID,
+			"inviteToken":      "",
 		}},
 		opts,
 	).Decode(&cg)
@@ -147,5 +149,5 @@ func (h *CaregiverHandler) AcceptInvite(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "invitación no encontrada o ya usada"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "childId": cg.ChildID})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "childId": cg.ChildID, "role": cg.Role})
 }

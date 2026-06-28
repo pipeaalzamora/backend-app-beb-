@@ -13,7 +13,9 @@ import (
 
 	"babyapp/backend/internal/config"
 	"babyapp/backend/internal/handlers"
+	"babyapp/backend/internal/push"
 	"babyapp/backend/internal/repository"
+	"babyapp/backend/internal/scheduler"
 )
 
 func main() {
@@ -38,6 +40,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("❌ Router: %v", err)
 	}
+
+	// Push (FCM) + scheduler de recordatorios en background.
+	pushSender, err := push.NewSender(context.Background(), cfg.FCMProjectID, cfg.FCMCredentialsJSON, cfg.FCMCredentialsFile)
+	if err != nil {
+		log.Printf("⚠️  push FCM no disponible: %v", err)
+	}
+	if pushSender.Enabled() {
+		log.Printf("🔔 push FCM habilitado (proyecto %s)", cfg.FCMProjectID)
+	} else {
+		log.Printf("🔕 push FCM no configurado (las notificaciones in-app siguen activas)")
+	}
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	scheduler.New(db, pushSender, cfg.PushScanInterval).Start(schedCtx)
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,

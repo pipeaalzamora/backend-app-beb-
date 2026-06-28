@@ -265,7 +265,55 @@ type AppNotification struct {
 	Date      string           `bson:"date"                json:"date"`
 	Read      bool             `bson:"read"                json:"read"`
 	RelatedID string           `bson:"relatedId,omitempty" json:"relatedId,omitempty"`
+	Pushed    bool             `bson:"pushed,omitempty"    json:"-"` // si ya se envió push
 	CreatedAt time.Time        `bson:"createdAt"           json:"createdAt"`
+}
+
+// ─── DeviceToken ──────────────────────────────────────────────────────────────
+
+// DeviceToken almacena el token FCM de un dispositivo del usuario para push.
+type DeviceToken struct {
+	ID        bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID    string        `bson:"userId"        json:"userId"`
+	Token     string        `bson:"token"         json:"token"`
+	Platform  string        `bson:"platform"      json:"platform"` // web|android|ios
+	UpdatedAt time.Time     `bson:"updatedAt"     json:"updatedAt"`
+}
+
+// ─── Billing / Premium ────────────────────────────────────────────────────────
+
+// Subscription representa el estado premium de un usuario.
+type Subscription struct {
+	ID        bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID    string        `bson:"userId"        json:"userId"`
+	Plan      string        `bson:"plan"          json:"plan"`
+	Provider  string        `bson:"provider"      json:"provider"` // transbank
+	ExpiresAt time.Time     `bson:"expiresAt"     json:"expiresAt"`
+	UpdatedAt time.Time     `bson:"updatedAt"     json:"updatedAt"`
+}
+
+// PaymentStatus representa el estado de una transacción de pago.
+type PaymentStatus string
+
+const (
+	PaymentInitialized PaymentStatus = "initialized"
+	PaymentAuthorized  PaymentStatus = "authorized"
+	PaymentFailed      PaymentStatus = "failed"
+)
+
+// Payment registra una transacción de pago (Transbank Webpay Plus).
+type Payment struct {
+	ID          bson.ObjectID `bson:"_id,omitempty"      json:"id"`
+	UserID      string        `bson:"userId"             json:"userId"`
+	Plan        string        `bson:"plan"               json:"plan"`
+	BuyOrder    string        `bson:"buyOrder"           json:"buyOrder"`
+	Token       string        `bson:"token"              json:"-"`
+	WebpayURL   string        `bson:"webpayUrl,omitempty" json:"-"`
+	AmountCLP   int           `bson:"amountClp"          json:"amountClp"`
+	Status      PaymentStatus `bson:"status"             json:"status"`
+	AuthCode    string        `bson:"authCode,omitempty" json:"-"`
+	CreatedAt   time.Time     `bson:"createdAt"          json:"createdAt"`
+	CommittedAt *time.Time    `bson:"committedAt,omitempty" json:"committedAt,omitempty"`
 }
 
 // ─── Caregiver ────────────────────────────────────────────────────────────────
@@ -289,6 +337,7 @@ type Caregiver struct {
 	Role        CaregiverRole `bson:"role"                    json:"role"`
 	InvitedAt   string        `bson:"invitedAt"               json:"invitedAt"`
 	AcceptedAt  string        `bson:"acceptedAt,omitempty"    json:"acceptedAt,omitempty"`
+	AcceptedByUserID string   `bson:"acceptedByUserId,omitempty" json:"-"` // usuario que aceptó la invitación
 	AvatarURL   string        `bson:"avatarUrl,omitempty"     json:"avatarUrl,omitempty"`
 	InviteToken string        `bson:"inviteToken,omitempty"   json:"-"` // never expose in JSON
 	CreatedAt   time.Time     `bson:"createdAt"               json:"createdAt"`

@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 
 	"babyapp/backend/internal/repository"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // randomHex generates a cryptographically random hex string of n bytes.
@@ -33,6 +36,26 @@ func coalesce(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// paginate lee los parámetros opcionales ?limit= y ?offset= y devuelve un
+// FindOptions configurado. Si no se envían, no se aplica límite (retrocompatible
+// con clientes que esperan la lista completa). limit se acota a [1, 200].
+func paginate(c *gin.Context, base *options.FindOptionsBuilder) *options.FindOptionsBuilder {
+	if v := strings.TrimSpace(c.Query("limit")); v != "" {
+		if limit, err := strconv.Atoi(v); err == nil && limit > 0 {
+			if limit > 200 {
+				limit = 200
+			}
+			base.SetLimit(int64(limit))
+		}
+	}
+	if v := strings.TrimSpace(c.Query("offset")); v != "" {
+		if offset, err := strconv.Atoi(v); err == nil && offset > 0 {
+			base.SetSkip(int64(offset))
+		}
+	}
+	return base
 }
 
 // resolveChildID devuelve el childID del contexto Gin.

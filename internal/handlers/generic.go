@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"babyapp/backend/internal/healthdata"
 	"babyapp/backend/internal/middleware"
 	"babyapp/backend/internal/models"
 	"babyapp/backend/internal/repository"
@@ -14,6 +15,50 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
+
+// loadChildBasics devuelve la fecha de nacimiento y el sexo de un niño por ID.
+func loadChildBasics(ctx context.Context, db *repository.DB, childID string) (birthDate, gender string, ok bool) {
+	id, err := bson.ObjectIDFromHex(childID)
+	if err != nil {
+		return "", "", false
+	}
+	var child struct {
+		BirthDate string `bson:"birthDate"`
+		Gender    string `bson:"gender"`
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := db.Collection(repository.ColChildren).FindOne(cctx, bson.M{"_id": id}).Decode(&child); err != nil {
+		return "", "", false
+	}
+	return child.BirthDate, child.Gender, true
+}
+
+// measurementResponse embebe una medición y añade los percentiles OMS
+// calculados en tiempo de respuesta (sin persistir el detalle completo).
+type measurementResponse struct {
+	models.Measurement
+	Growth *healthdata.GrowthResult `json:"growth,omitempty"`
+}
+
+// enrichMeasurement calcula percentiles/z-scores OMS y los devuelve junto con
+// los campos legados PercentileWeight/PercentileHeight rellenados en la medición.
+func enrichMeasurement(m *models.Measurement, birthDate, gender string) *healthdata.GrowthResult {
+	ageMonths, ok := healthdata.AgeMonthsBetween(birthDate, m.Date)
+	if !ok {
+		return nil
+	}
+	growth := healthdata.ComputePercentiles(gender, ageMonths, m.WeightKg, m.HeightCm, m.HeadCircumferenceCm)
+	if growth.Weight != nil {
+		p := growth.Weight.Percentile
+		m.PercentileWeight = &p
+	}
+	if growth.Height != nil {
+		p := growth.Height.Percentile
+		m.PercentileHeight = &p
+	}
+	return &growth
+}
 
 // ─── Measurements ─────────────────────────────────────────────────────────────
 
@@ -45,7 +90,15 @@ func (h *MeasurementHandler) List(c *gin.Context) {
 	if items == nil {
 		items = []models.Measurement{}
 	}
-	c.JSON(http.StatusOK, items)
+	birthDate, gender, hasChild := loadChildBasics(c.Request.Context(), h.db, childID)
+	out := make([]measurementResponse, len(items))
+	for i := range items {
+		out[i] = measurementResponse{Measurement: items[i]}
+		if hasChild {
+			out[i].Growth = enrichMeasurement(&out[i].Measurement, birthDate, gender)
+		}
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *MeasurementHandler) Create(c *gin.Context) {
@@ -58,6 +111,11 @@ func (h *MeasurementHandler) Create(c *gin.Context) {
 	body.ChildID = childID
 	body.CreatedAt = time.Now()
 
+	var growth *healthdata.GrowthResult
+	if birthDate, gender, ok := loadChildBasics(c.Request.Context(), h.db, childID); ok {
+		growth = enrichMeasurement(&body, birthDate, gender)
+	}
+
 	col := h.db.Collection(repository.ColMeasurements)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
@@ -68,7 +126,7 @@ func (h *MeasurementHandler) Create(c *gin.Context) {
 		return
 	}
 	body.ID = res.InsertedID.(bson.ObjectID)
-	c.JSON(http.StatusCreated, body)
+	c.JSON(http.StatusCreated, measurementResponse{Measurement: body, Growth: growth})
 }
 
 func (h *MeasurementHandler) Delete(c *gin.Context) {
@@ -339,7 +397,7 @@ func (h *DiaryHandler) List(c *gin.Context) {
 	defer cancel()
 
 	cursor, err := col.Find(ctx, bson.M{"childId": childID},
-		options.Find().SetSort(bson.D{{Key: "date", Value: -1}}))
+		paginate(c, options.Find().SetSort(bson.D{{Key: "date", Value: -1}})))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

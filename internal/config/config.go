@@ -34,6 +34,34 @@ type Config struct {
 	EbayClientSecret string // eBay Browse (opcional / fallback global)
 
 	MLRedirectURI string // Mercado Libre OAuth redirect URI (authorization code flow)
+
+	// IA generativa (proveedor compatible con OpenAI: OpenAI, Groq, Together,
+	// Azure OpenAI, etc.). Si AIAPIKey está vacío, el backend usa el contenido
+	// estático como fallback y nunca falla.
+	AIAPIKey  string // API key del proveedor LLM
+	AIBaseURL string // base URL del API (default https://api.openai.com/v1)
+	AIModel   string // modelo a usar (default gpt-4o-mini)
+
+	// Rate limiting por IP (requests por minuto). 0 = desactivado.
+	RateLimitPerMinute int
+
+	// Push notifications (Firebase Cloud Messaging, HTTP v1).
+	// Si no hay credenciales, el envío de push es no-op (las notificaciones
+	// in-app siguen funcionando).
+	FCMProjectID       string // por defecto = FirebaseProjectID
+	FCMCredentialsJSON string // JSON del service account (inline)
+	FCMCredentialsFile string // o ruta a un archivo de service account
+	PushScanInterval   int    // minutos entre escaneos del scheduler (0 = desactivado)
+
+	// Transbank Webpay Plus (pagos). En modo "integration" usa las credenciales
+	// públicas de sandbox por defecto; en "production" debes definir tu commerce
+	// code y api key reales.
+	TbkEnvironment   string // "integration" | "production"
+	TbkCommerceCode  string
+	TbkAPIKey        string
+	TbkReturnURL     string // URL pública del backend para el retorno de Webpay
+	PremiumAmountCLP int    // precio del plan premium en CLP
+	PremiumDays      int    // duración del plan en días
 }
 
 // Load reads configuration from .env file and environment variables.
@@ -47,13 +75,19 @@ func Load() *Config {
 		log.Fatal("FIREBASE_PROJECT_ID no está configurado")
 	}
 
+	baseURL := getEnv("BASE_URL", "http://localhost:8888")
+	tbkEnv := getEnv("TBK_ENVIRONMENT", "integration")
+	// Credenciales públicas de integración (sandbox) de Transbank Webpay Plus.
+	tbkCommerce := getEnv("TBK_COMMERCE_CODE", "597055555532")
+	tbkAPIKey := getEnv("TBK_API_KEY", "579B532A7440BB0C9079DED94D31EA1615BACEB56610332264630D42D0A36B1C")
+
 	return &Config{
 		MongoURI:          getEnv("MONGO_URI", "mongodb://localhost:27017"),
-		DBName:            getEnv("DB_NAME", "babyapp"),
-		Port:              getEnv("PORT", "3001"),
+		DBName:            getEnv("DB_NAME", "baby"),
+		Port:              getEnv("PORT", "8888"),
 		FrontendURL:       getEnv("FRONTEND_URL", "http://localhost:4200"),
 		FrontendURLs:      getEnvList("FRONTEND_URLS", getEnv("FRONTEND_URL", "http://localhost:4200")),
-		BaseURL:           getEnv("BASE_URL", "http://localhost:3001"),
+		BaseURL:           baseURL,
 		UploadDir:         getEnv("UPLOAD_DIR", "./uploads"),
 		FirebaseProjectID: firebaseProjectID,
 		AWSRegion:         getEnv("AWS_REGION", "sa-east-1"),
@@ -69,6 +103,24 @@ func Load() *Config {
 		EbayClientSecret: getEnv("EBAY_CLIENT_SECRET", ""),
 
 		MLRedirectURI: getEnv("ML_REDIRECT_URI", "http://localhost:8888/api/integrations/ml/callback"),
+
+		AIAPIKey:  getEnv("AI_API_KEY", ""),
+		AIBaseURL: getEnv("AI_BASE_URL", "https://api.openai.com/v1"),
+		AIModel:   getEnv("AI_MODEL", "gpt-4o-mini"),
+
+		RateLimitPerMinute: getEnvInt("RATE_LIMIT_PER_MINUTE", 120),
+
+		FCMProjectID:       getEnv("FCM_PROJECT_ID", firebaseProjectID),
+		FCMCredentialsJSON: getEnv("FCM_CREDENTIALS_JSON", ""),
+		FCMCredentialsFile: getEnv("FCM_CREDENTIALS_FILE", ""),
+		PushScanInterval:   getEnvInt("PUSH_SCAN_INTERVAL_MINUTES", 360),
+
+		TbkEnvironment:   tbkEnv,
+		TbkCommerceCode:  tbkCommerce,
+		TbkAPIKey:        tbkAPIKey,
+		TbkReturnURL:     getEnv("TBK_RETURN_URL", baseURL+"/api/billing/return"),
+		PremiumAmountCLP: getEnvInt("PREMIUM_AMOUNT_CLP", 2990),
+		PremiumDays:      getEnvInt("PREMIUM_DAYS", 30),
 	}
 }
 

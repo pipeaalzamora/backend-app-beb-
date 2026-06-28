@@ -158,3 +158,57 @@ func (h *NotificationHandler) MarkAllRead(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
+
+// RegisterDevice godoc — POST /api/notifications/device
+// Registra (upsert) el token FCM de un dispositivo del usuario para push.
+func (h *NotificationHandler) RegisterDevice(c *gin.Context) {
+	userID := c.GetString(middleware.KeyUserID)
+	var body struct {
+		Token    string `json:"token" binding:"required"`
+		Platform string `json:"platform"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	platform := body.Platform
+	if platform == "" {
+		platform = "unknown"
+	}
+
+	col := h.db.Collection(repository.ColDeviceTokens)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	_, err := col.UpdateOne(ctx,
+		bson.M{"token": body.Token},
+		bson.M{"$set": bson.M{
+			"userId":    userID,
+			"token":     body.Token,
+			"platform":  platform,
+			"updatedAt": time.Now(),
+		}},
+		options.UpdateOne().SetUpsert(true),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// UnregisterDevice godoc — DELETE /api/notifications/device/:token
+func (h *NotificationHandler) UnregisterDevice(c *gin.Context) {
+	userID := c.GetString(middleware.KeyUserID)
+	token := c.Param("token")
+	col := h.db.Collection(repository.ColDeviceTokens)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	_, err := col.DeleteOne(ctx, bson.M{"token": token, "userId": userID})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}

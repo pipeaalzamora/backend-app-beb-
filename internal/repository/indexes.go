@@ -165,6 +165,45 @@ func (d *DB) EnsureIndexes(ctx context.Context) {
 				Options: options.Index().SetName("childId"),
 			},
 		},
+		// device_tokens — un token único por dispositivo; búsqueda por usuario
+		{
+			ColDeviceTokens,
+			mongo.IndexModel{
+				Keys:    bson.D{{Key: "token", Value: 1}},
+				Options: options.Index().SetUnique(true).SetName("token_unique"),
+			},
+		},
+		{
+			ColDeviceTokens,
+			mongo.IndexModel{
+				Keys:    bson.D{{Key: "userId", Value: 1}},
+				Options: options.Index().SetName("userId"),
+			},
+		},
+		// subscriptions — una por usuario
+		{
+			ColSubscriptions,
+			mongo.IndexModel{
+				Keys:    bson.D{{Key: "userId", Value: 1}},
+				Options: options.Index().SetUnique(true).SetName("userId_unique"),
+			},
+		},
+		// payments — búsqueda por token de Webpay
+		{
+			ColPayments,
+			mongo.IndexModel{
+				Keys:    bson.D{{Key: "token", Value: 1}},
+				Options: options.Index().SetName("token_lookup"),
+			},
+		},
+		// ai_usage — uso diario por usuario
+		{
+			ColAIUsage,
+			mongo.IndexModel{
+				Keys:    bson.D{{Key: "userId", Value: 1}, {Key: "date", Value: 1}},
+				Options: options.Index().SetUnique(true).SetName("userId_date_unique"),
+			},
+		},
 	}
 
 	for _, spec := range specs {
